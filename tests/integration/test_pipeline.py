@@ -12,7 +12,7 @@ import factories as f
 from fakes import FakeGateway, FakeReplayProvider, FakeTranscriptProvider
 from momenta.analysis.semantic import HashingEmbedder
 from momenta.core.exceptions import QuotaExceededError
-from momenta.core.models import Channel, Criterion, CriterionStatus
+from momenta.core.models import Channel, Criterion, CriterionStatus, Playlist
 from momenta.extraction import STEP_NAMES
 from momenta.infrastructure.settings import AppConfig, Settings
 from momenta.pipeline import Pipeline, PipelineContext, RunOptions
@@ -43,6 +43,7 @@ def ctx(tmp_path: Path) -> PipelineContext:
         Channel(id="UC1", title="Canal", uploads_playlist_id="UU1"),
         [f.video("vid1", duration=1200, channel_id="UC1")],
         {"vid1": comments()},
+        {"PL1": (Playlist(id="PL1", title="Best of", channel_id="UC1"), ["vid1", "gone"])},
     )
     return PipelineContext(
         settings=Settings(data_dir=tmp_path, reports_dir=tmp_path / "reports"),
@@ -266,3 +267,13 @@ def test_saved_heatmap_curve_never_expires(ctx: PipelineContext) -> None:
     path.write_text(json.dumps(saved))
     Pipeline(ctx).analyze_video(video)
     assert ctx.replay_provider.calls == 1  # type: ignore[attr-defined]
+
+
+def test_playlist_discovery_saves_and_analyzes_its_episodes(ctx: PipelineContext) -> None:
+    pipe = Pipeline(ctx)
+    playlist, videos = pipe.discover_playlist("PL1")
+    assert playlist.title == "Best of"
+    assert [v.id for v in videos] == ["vid1"]  # "gone" is not available
+    assert ctx.repo.get_video("vid1") is not None
+    result, _ = pipe.analyze_video(videos[0])
+    assert result is not None and result.moments

@@ -38,6 +38,10 @@ momenta analyze --channel-id UCXXXXXXXXXXXX --limit 5
 # specific videos (ID or URL)
 momenta analyze --video-id https://www.youtube.com/watch?v=Tq5ctdXE3EQ
 
+# every episode of a playlist (ID or URL), then the cross-episode report
+# in reports/consolidated/playlist_<title>_<id>/ (--limit caps the episodes)
+momenta analyze --playlist "https://youtube.com/playlist?list=PL..."
+
 # options
 momenta analyze -c UC... --force               # recompute analyses (never touches YouTube)
 momenta analyze -c UC... --refresh             # fetch episodes, comments and replay again
@@ -70,6 +74,7 @@ from the saved results only (no API calls at all):
 ```bash
 momenta consolidate -c UC... -n 10 --target-minutes 20
 momenta consolidate -v ID1 -v ID2 -v ID3 --name best-of-november
+momenta consolidate -p "https://youtube.com/playlist?list=PL..."  # lists the playlist (API)
 ```
 
 Order of the final cut:

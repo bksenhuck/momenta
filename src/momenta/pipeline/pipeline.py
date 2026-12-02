@@ -12,6 +12,7 @@ from momenta.core.models import (
     CommentCollection,
     Criterion,
     CriterionResult,
+    Playlist,
     Transcript,
     Video,
 )
@@ -67,6 +68,23 @@ class Pipeline:
                 extra={"channel": channel.title, "videos": len(videos)},
             )
             return videos
+
+    def discover_playlist(
+        self, playlist_id: str, limit: int | None = None
+    ) -> tuple[Playlist, list[Video]]:
+        """Episodes of a playlist, in playlist order (always queried: playlists change)."""
+        gw = self.ctx.gateway
+        with log_context(stage="discover"):
+            playlist = gw.get_playlist(playlist_id)
+            videos = gw.list_playlist_videos(
+                playlist_id, limit, self.ctx.config.collection.min_duration_seconds
+            )
+            self.ctx.repo.save_videos(videos)
+            log.info(
+                "playlist episodes found",
+                extra={"playlist": playlist.title, "videos": len(videos)},
+            )
+            return playlist, videos
 
     def resolve_videos(
         self,

@@ -7,6 +7,7 @@ from momenta.core.models import (
     Channel,
     CommentCollection,
     HeatmapPoint,
+    Playlist,
     ReplayHeatmap,
     Transcript,
     Video,
@@ -19,10 +20,12 @@ class FakeGateway:
         channel: Channel,
         videos: list[Video],
         comments: dict[str, CommentCollection],
+        playlists: dict[str, tuple[Playlist, list[str]]] | None = None,
     ) -> None:
         self.channel = channel
         self.videos = videos
         self.comments = comments
+        self.playlists = playlists or {}
         self.calls: list[str] = []
 
     def get_channel(self, channel_id: str) -> Channel:
@@ -36,6 +39,21 @@ class FakeGateway:
     ) -> list[Video]:
         self.calls.append("list_videos")
         return [v for v in self.videos if v.duration_seconds >= min_duration_seconds][:limit]
+
+    def get_playlist(self, playlist_id: str) -> Playlist:
+        self.calls.append(f"playlist:{playlist_id}")
+        if playlist_id not in self.playlists:
+            raise ResourceNotFoundError(playlist_id)
+        return self.playlists[playlist_id][0]
+
+    def list_playlist_videos(
+        self, playlist_id: str, limit: int | None = None, min_duration_seconds: int = 0
+    ) -> list[Video]:
+        self.calls.append("list_playlist_videos")
+        by_id = {v.id: v for v in self.videos}
+        ids = self.playlists[playlist_id][1]
+        found = [by_id[i] for i in ids if i in by_id]
+        return [v for v in found if v.duration_seconds >= min_duration_seconds][:limit]
 
     def get_videos(self, video_ids: list[str]) -> list[Video]:
         self.calls.append("get_videos")

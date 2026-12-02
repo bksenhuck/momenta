@@ -18,10 +18,22 @@
   <div class="kv"><b>Replays covered (est.)</b>{{ c.replay_coverage | pct1 }}</div>
 </div>
 
+{% for ch in c.channels %}
+<div class="channel">
+  <a href="{{ ch.url }}" target="_blank" rel="noopener" class="channel-logo">
+    {% if ch.thumbnail_url %}<img src="{{ ch.thumbnail_url }}" alt="Logo of {{ ch.title }}" loading="lazy">{% else %}<span aria-hidden="true">{{ ch.title[:1] | upper }}</span>{% endif %}
+  </a>
+  <div>
+    <div class="channel-title"><a href="{{ ch.url }}" target="_blank" rel="noopener">{{ ch.title }}</a></div>
+    <div class="muted small">{{ ch.episodes }} episode{{ "s" if ch.episodes != 1 }} analyzed</div>
+  </div>
+</div>
+{% endfor %}
+
 <h2>Analyzed episodes</h2>
-<div class="episodes">
+<div class="episodes" role="list">
   {% for e in c.episodes %}
-  <div class="card episode" style="margin:0">
+  <div class="card episode" role="listitem">
     <a href="{{ e.url }}" target="_blank" rel="noopener"><img src="{{ e.thumbnail_url }}" alt="Thumbnail of {{ e.title }}" loading="lazy"></a>
     <div class="ep-title"><a href="{{ e.url }}" target="_blank" rel="noopener">{{ e.title }}</a></div>
     <div class="small"><a href="https://www.youtube.com/channel/{{ e.channel_id }}" target="_blank" rel="noopener">{{ e.channel_title }}</a></div>
@@ -50,8 +62,8 @@
   </table>
 </div>
 
-{% macro moment_rows(items) %}
-<div class="table-wrap">
+{% macro moment_rows(items, visible=none) %}
+<div class="table-wrap{% if visible and items | length > visible %} scroll-rows{% endif %}"{% if visible %} data-visible="{{ visible }}"{% endif %}>
 <table class="small">
   <tr><th>#</th><th>In</th><th>Moment</th><th>Episode</th><th>Length</th><th>Total</th><th title="share of the episode's replays inside the moment">Replay share</th><th title="replay share / time share">Conc.</th><th title="views × replay share (estimate)">Est. replays</th><th>Comments</th><th>Score</th></tr>
   {% for m in items %}
@@ -80,13 +92,13 @@
 <h2>1. Replay highlights</h2>
 <div class="card">
   <p class="muted small">Excerpts the audience clearly came back to: at least {{ "%.1f" | format(c.parameters.highlight_min_concentration) }}× more replays than their length explains and at least {{ c.parameters.highlight_min_share | pct1 }} of the episode's replays. Ordered by estimated replays, so a strong peak in a smaller episode can beat a weaker one in a bigger episode.</p>
-  {% if highlights %}{{ moment_rows(highlights) }}{% else %}<p class="muted">No moment met the highlight criteria (or no episode has a Most Replayed curve).</p>{% endif %}
+  {% if highlights %}{{ moment_rows(highlights, visible=15) }}{% else %}<p class="muted">No moment met the highlight criteria (or no episode has a Most Replayed curve).</p>{% endif %}
 </div>
 
 <h2>2. Fill: best remaining moments</h2>
 <div class="card">
   <p class="muted small">Ordered by the global score: {{ c.parameters.episode_weight | pct }} in-episode score + {{ (1 - c.parameters.episode_weight) | pct }} audience (replays and comments in absolute numbers, log-scaled). Moments marked "–" do not fit within the budget.</p>
-  {% if fill %}{{ moment_rows(fill) }}{% else %}<p class="muted">No further moments.</p>{% endif %}
+  {% if fill %}{{ moment_rows(fill, visible=15) }}{% else %}<p class="muted">No further moments.</p>{% endif %}
 </div>
 
 <h2>Episodes breakdown</h2>
@@ -127,4 +139,16 @@
   <p><b>Estimated replays</b>: views × replay share. This is an <i>estimate</i>: it assumes an episode's replay volume is proportional to its views, which holds best between episodes of the same channel and format.</p>
   <p><b>Comments</b>: unique authors, likes and replies of the comments that point at the moment, in absolute numbers. Episodes without a curve compete only on comments and the in-episode score.</p>
 </div>
+<script>
+// Scrollable tables show exactly their first N rows (rows have different heights).
+function fitScrollRows() {
+  for (const wrap of document.querySelectorAll(".scroll-rows")) {
+    const rows = wrap.querySelectorAll("tr");
+    const last = rows[Math.min(+wrap.dataset.visible, rows.length - 1)];
+    wrap.style.maxHeight = (last.getBoundingClientRect().bottom - wrap.getBoundingClientRect().top + wrap.scrollTop + 2) + "px";
+  }
+}
+fitScrollRows();
+addEventListener("resize", fitScrollRows);
+</script>
 {% endblock %}

@@ -1,6 +1,6 @@
 """YouTube Data API v3 adapter (implements ``YouTubeGateway``).
 
-Quota costs (units): channels.list=1, playlistItems.list=1, videos.list=1,
+Quota costs (units): channels.list=1, playlists.list=1, playlistItems.list=1, videos.list=1,
 commentThreads.list=1, comments.list=1. Default daily quota: 10,000.
 
 Known limitations (see docs/youtube-collection.md):
@@ -26,13 +26,14 @@ from momenta.core.exceptions import (
     ResourceNotFoundError,
     TransientServiceError,
 )
-from momenta.core.models import Channel, Comment, CommentCollection, Video
+from momenta.core.models import Channel, Comment, CommentCollection, Playlist, Video
 from momenta.infrastructure.http import TRANSIENT_STATUS, with_retries
 from momenta.infrastructure.logging import get_logger, register_secret
 from momenta.ingestion.youtube.config import CollectionConfig
 from momenta.ingestion.youtube.parsing import (
     is_regular_upload,
     parse_channel,
+    parse_playlist,
     parse_reply,
     parse_thread,
     parse_video,
@@ -108,7 +109,11 @@ class YouTubeDataApiClient:
             return TransientServiceError(message)
         if "commentsDisabled" in reasons:
             return CommentsDisabledError(message)
-        if resp.status_code == 404 or reasons & {"videoNotFound", "channelNotFound"}:
+        if resp.status_code == 404 or reasons & {
+            "videoNotFound",
+            "channelNotFound",
+            "playlistNotFound",
+        }:
             return ResourceNotFoundError(message)
         if resp.status_code in TRANSIENT_STATUS:
             return TransientServiceError(message)
@@ -143,20 +148,33 @@ class YouTubeDataApiClient:
         self, channel: Channel, limit: int, min_duration_seconds: int = 0
     ) -> list[Video]:
         """Most recent public videos of the channel, up to ``limit`` valid episodes."""
+        return self.list_playlist_videos(channel.uploads_playlist_id, limit, min_duration_seconds)
+
+    def get_playlist(self, playlist_id: str) -> Playlist:
+        data = self._get("playlists", {"part": "snippet", "id": playlist_id})
+        items = data.get("items", [])
+        if not items:
+            raise ResourceNotFoundError(f"playlist not found (or private): {playlist_id}")
+        return parse_playlist(items[0])
+
+    def list_playlist_videos(
+        self, playlist_id: str, limit: int | None = None, min_duration_seconds: int = 0
+    ) -> list[Video]:
+        """Public videos of the playlist in playlist order, up to ``limit`` (None = all)."""
         videos: list[Video] = []
         batch: list[str] = []
         pending = self._paginate(
             "playlistItems",
-            {"part": "contentDetails", "playlistId": channel.uploads_playlist_id, "maxResults": 50},
+            {"part": "contentDetails", "playlistId": playlist_id, "maxResults": 50},
         )
         for item in pending:
             batch.append(item["contentDetails"]["videoId"])
             if len(batch) == 50:
                 videos += self._fetch_video_batch(batch, min_duration_seconds)
                 batch = []
-                if len(videos) >= limit:
+                if limit is not None and len(videos) >= limit:
                     break
-        if batch and len(videos) < limit:
+        if batch and (limit is None or len(videos) < limit):
             videos += self._fetch_video_batch(batch, min_duration_seconds)
         return videos[:limit]
 
@@ -174,7 +192,7 @@ class YouTubeDataApiClient:
         )
         found = {it["id"]: it for it in data.get("items", [])}
         out: list[Video] = []
-        for vid in ids:  # keep playlist order (most recent first)
+        for vid in ids:  # keep playlist order (uploads: most recent first)
             item = found.get(vid)
             if item is None:
                 log.info("video unavailable (removed/private)", extra={"video_id": vid})

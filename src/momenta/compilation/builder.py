@@ -41,13 +41,14 @@ from datetime import UTC, datetime
 
 from momenta.compilation.config import CompilationConfig
 from momenta.compilation.models import (
+    ChannelSummary,
     Compilation,
     CompiledMoment,
     CoveragePoint,
     EpisodeSummary,
     Tier,
 )
-from momenta.core.models import AnalysisResult, FinalMoment, ReplayHeatmap, TimeInterval
+from momenta.core.models import AnalysisResult, Channel, FinalMoment, ReplayHeatmap, TimeInterval
 
 
 def replay_share(heatmap: ReplayHeatmap | None, interval: TimeInterval) -> float | None:
@@ -116,7 +117,7 @@ class CompilationBuilder:
         *,
         name: str | None = None,
         target_minutes: float | None = None,
-        channel_titles: Mapping[str, str] | None = None,
+        channels: Mapping[str, Channel] | None = None,
         now: datetime | None = None,
     ) -> Compilation:
         now = now or datetime.now(UTC)
@@ -139,7 +140,8 @@ class CompilationBuilder:
             selected_seconds=chosen.seconds,
             replay_coverage=chosen.estimated / replay_total if replay_total else None,
             moments=moments,
-            episodes=tuple(self._episodes(results, moments, channel_titles or {})),
+            channels=tuple(self._channels(results, channels or {})),
+            episodes=tuple(self._episodes(results, moments, channels or {})),
             coverage=tuple(self._coverage(drafts, replay_total)),
             parameters=self.cfg.model_dump(mode="json") | {"target_minutes": minutes},
         )
@@ -282,10 +284,30 @@ class CompilationBuilder:
         )
 
     @staticmethod
+    def _channels(
+        results: Sequence[AnalysisResult], channels: Mapping[str, Channel]
+    ) -> list[ChannelSummary]:
+        """Channels of the analyzed episodes, the one with most episodes first."""
+        counts = Counter(r.video.channel_id for r in results)
+        out = []
+        for cid, n in counts.most_common():
+            ch = channels.get(cid)
+            out.append(
+                ChannelSummary(
+                    id=cid,
+                    title=ch.title if ch else cid,
+                    url=f"https://www.youtube.com/channel/{cid}",
+                    thumbnail_url=ch.thumbnail_url if ch else "",
+                    episodes=n,
+                )
+            )
+        return out
+
+    @staticmethod
     def _episodes(
         results: Sequence[AnalysisResult],
         moments: Sequence[CompiledMoment],
-        channel_titles: Mapping[str, str],
+        channels: Mapping[str, Channel],
     ) -> list[EpisodeSummary]:
         out = []
         for r in results:
@@ -300,7 +322,9 @@ class CompilationBuilder:
                     title=r.video.title,
                     url=r.video.url,
                     channel_id=r.video.channel_id,
-                    channel_title=channel_titles.get(r.video.channel_id, r.video.channel_id),
+                    channel_title=(
+                        ch.title if (ch := channels.get(r.video.channel_id)) else r.video.channel_id
+                    ),
                     thumbnail_url=f"https://i.ytimg.com/vi/{r.video.id}/mqdefault.jpg",
                     published_at=r.video.published_at,
                     duration_seconds=r.video.duration_seconds,

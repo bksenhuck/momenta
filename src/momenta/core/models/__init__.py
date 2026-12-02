@@ -22,6 +22,7 @@ from momenta.core.models.youtube import (
     Comment,
     CommentCollection,
     CommentReply,
+    Playlist,
     Video,
 )
 
@@ -41,6 +42,7 @@ __all__ = [
     "Evidence",
     "FinalMoment",
     "HeatmapPoint",
+    "Playlist",
     "ReplayEvidence",
     "ReplayHeatmap",
     "SegmentMatch",

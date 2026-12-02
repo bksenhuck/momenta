@@ -12,6 +12,7 @@ import numpy.typing as npt
 from momenta.core.models import (
     Channel,
     CommentCollection,
+    Playlist,
     ReplayHeatmap,
     Transcript,
     TranscriptSegment,
@@ -27,6 +28,12 @@ class YouTubeGateway(Protocol):
 
     def list_videos(
         self, channel: Channel, limit: int, min_duration_seconds: int = 0
+    ) -> list[Video]: ...
+
+    def get_playlist(self, playlist_id: str) -> Playlist: ...
+
+    def list_playlist_videos(
+        self, playlist_id: str, limit: int | None = None, min_duration_seconds: int = 0
     ) -> list[Video]: ...
 
     def get_videos(self, video_ids: list[str]) -> list[Video]: ...
