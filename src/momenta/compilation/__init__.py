@@ -3,6 +3,7 @@
 from momenta.compilation.builder import CompilationBuilder, replay_share
 from momenta.compilation.config import CompilationConfig
 from momenta.compilation.models import (
+    ChannelSummary,
     Compilation,
     CompiledMoment,
     CoveragePoint,
@@ -11,6 +12,7 @@ from momenta.compilation.models import (
 )
 
 __all__ = [
+    "ChannelSummary",
     "Compilation",
     "CompilationBuilder",
     "CompilationConfig",

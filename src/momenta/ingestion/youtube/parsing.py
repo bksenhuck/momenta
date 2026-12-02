@@ -9,7 +9,7 @@ import re
 from datetime import datetime
 from typing import Any
 
-from momenta.core.models import Channel, Comment, CommentReply, Video
+from momenta.core.models import Channel, Comment, CommentReply, Playlist, Video
 
 _ISO_DURATION = re.compile(
     r"^P(?:(?P<d>\d+)D)?(?:T(?:(?P<h>\d+)H)?(?:(?P<m>\d+)M)?(?:(?P<s>\d+(?:\.\d+)?)S)?)?$"
@@ -34,11 +34,26 @@ def _int(value: Any) -> int | None:
 
 
 def parse_channel(item: dict[str, Any]) -> Channel:
+    thumbs: dict[str, Any] = item["snippet"].get("thumbnails", {})
+    thumb: dict[str, Any] = next(
+        (thumbs[k] for k in ("medium", "high", "default") if k in thumbs), {}
+    )
     return Channel(
         id=item["id"],
         title=item["snippet"]["title"],
         description=item["snippet"].get("description", ""),
+        thumbnail_url=thumb.get("url", ""),
         uploads_playlist_id=item["contentDetails"]["relatedPlaylists"]["uploads"],
+    )
+
+
+def parse_playlist(item: dict[str, Any]) -> Playlist:
+    snippet = item["snippet"]
+    return Playlist(
+        id=item["id"],
+        title=snippet["title"],
+        channel_id=snippet["channelId"],
+        channel_title=snippet.get("channelTitle", ""),
     )
 
 

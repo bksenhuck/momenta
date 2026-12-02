@@ -45,6 +45,7 @@ class SqlRepository:
                 title=row.title,
                 description=row.description,
                 uploads_playlist_id=row.uploads_playlist_id,
+                thumbnail_url=row.thumbnail_url,
             )
 
     # ------------------------------------------------------------------ videos

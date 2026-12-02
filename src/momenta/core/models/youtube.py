@@ -15,6 +15,14 @@ class Channel(DomainModel):
     title: str
     uploads_playlist_id: str
     description: str = ""
+    thumbnail_url: str = ""  # channel avatar (yt3.ggpht.com)
+
+
+class Playlist(DomainModel):
+    id: str
+    title: str
+    channel_id: str
+    channel_title: str = ""
 
 
 class Video(DomainModel):

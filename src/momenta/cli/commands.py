@@ -2,22 +2,33 @@
 
 from __future__ import annotations
 
+import io
+import logging
+import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Annotated
+from typing import IO, Annotated, cast
 
 import typer
 from rich.console import Console
+from rich.markup import escape
 from rich.table import Table
+from tqdm import tqdm
 
 from momenta.analysis.common import format_seconds
 from momenta.cli.options import (
+    DEFAULT_LIMIT,
     ChannelOpt,
     ConfigOpt,
     ForceOpt,
     LimitOpt,
+    OptionalLimitOpt,
+    PlaylistOpt,
     VerboseOpt,
     VideoOpt,
     build_context,
+    normalize_playlist_id,
     normalize_video_id,
     require_target,
 )
@@ -25,6 +36,7 @@ from momenta.compilation import Compilation, CompilationBuilder, Tier
 from momenta.core.exceptions import ConfigurationError, MomentaError
 from momenta.core.models import (
     AnalysisResult,
+    Channel,
     CommentCollection,
     Criterion,
     CriterionResult,
@@ -34,6 +46,7 @@ from momenta.extraction.steps import CRITERION_STEPS
 from momenta.pipeline import Pipeline, PipelineContext, RunOptions
 from momenta.reporting import ReportService
 from momenta.reporting.config import ReportFormat
+from momenta.reporting.service import slugify
 
 app = typer.Typer(
     name="momenta",
@@ -65,6 +78,68 @@ def _ids(video_ids: list[str] | None) -> list[str] | None:
     return [normalize_video_id(v) for v in video_ids] if video_ids else None
 
 
+def _discover(
+    pipe: Pipeline,
+    channel_id: str | None,
+    video_ids: list[str] | None,
+    playlist: str | None,
+    limit: int | None,
+) -> tuple[list[Video], str | None]:
+    """Videos to analyze (fetched from YouTube when needed) and, for a playlist, the
+    default name of its cross-episode report."""
+    if playlist:
+        pl, videos = pipe.discover_playlist(normalize_playlist_id(playlist), limit)
+        console.print(
+            f"Playlist [bold]{escape(pl.title)}[/] · {escape(pl.channel_title)}"
+            f" · {len(videos)} episode(s)"
+        )
+        return videos, f"playlist_{slugify(pl.title)}_{pl.id}"
+    if channel_id and not video_ids:
+        return pipe.discover_channel(channel_id, limit or DEFAULT_LIMIT), None
+    return pipe.resolve_videos(None, _ids(video_ids), limit, fetch_missing=True), None
+
+
+class _TqdmStream(io.TextIOBase):
+    """Writes through ``tqdm.write`` so the progress bar stays below the output."""
+
+    def __init__(self, target: IO[str]) -> None:
+        self._target = target
+
+    def write(self, s: str) -> int:
+        tqdm.write(s, file=self._target, end="")
+        return len(s)
+
+    def flush(self) -> None:
+        self._target.flush()
+
+    def isatty(self) -> bool:
+        return self._target.isatty()
+
+    def fileno(self) -> int:
+        return self._target.fileno()
+
+
+@contextmanager
+def _progress(total: int) -> Iterator[tqdm]:
+    """Episode progress bar; console and log output are printed above it.
+
+    (``tqdm.contrib.logging_redirect_tqdm`` is not used: it drops the handlers' filters,
+    including the one that redacts secrets.)
+    """
+    loggers = (logging.getLogger(), logging.getLogger("momenta"))
+    handlers = [h for lg in loggers for h in lg.handlers if type(h) is logging.StreamHandler]
+    console_file = console.file
+    with tqdm(total=total, desc="Episodes", unit="ep", dynamic_ncols=True, file=sys.stderr) as bar:
+        console.file = cast(IO[str], _TqdmStream(console_file))
+        streams = [h.setStream(_TqdmStream(h.stream)) for h in handlers]
+        try:
+            yield bar
+        finally:
+            console.file = console_file
+            for h, s in zip(handlers, streams, strict=True):
+                h.setStream(s)
+
+
 def _videos(
     pipe: Pipeline,
     channel_id: str | None,
@@ -81,19 +156,26 @@ def _videos(
     return videos
 
 
-def _channel_titles(ctx: PipelineContext, results: list[AnalysisResult]) -> dict[str, str]:
-    """Name of each channel (report folder). Fetched from the API when not stored locally."""
-    titles: dict[str, str] = {}
+def _channels(ctx: PipelineContext, results: list[AnalysisResult]) -> dict[str, Channel]:
+    """Channel of each result. Fetched from the API when not stored locally (or stored
+    before avatars were collected)."""
+    channels: dict[str, Channel] = {}
     for cid in {r.video.channel_id for r in results}:
         channel = ctx.repo.get_channel(cid)
-        if channel is None:
+        if channel is None or not channel.thumbnail_url:
             try:
                 channel = ctx.gateway.get_channel(cid)
                 ctx.repo.save_channel(channel)
             except (ConfigurationError, MomentaError):
-                continue  # no key/quota: the folder uses only the channel id
-        titles[cid] = channel.title
-    return titles
+                pass  # no key/quota: keep what is stored (or only the channel id)
+        if channel is not None:
+            channels[cid] = channel
+    return channels
+
+
+def _channel_titles(ctx: PipelineContext, results: list[AnalysisResult]) -> dict[str, str]:
+    """Name of each channel (report folder)."""
+    return {cid: ch.title for cid, ch in _channels(ctx, results).items()}
 
 
 def _write_reports(
@@ -132,7 +214,7 @@ def _write_compilation(
         results,
         name=name,
         target_minutes=target_minutes,
-        channel_titles=_channel_titles(ctx, results),
+        channels=_channels(ctx, results),
     )
     _print_compilation(compilation)
     paths = ReportService(ctx.settings.reports_dir).write_compilation(compilation, formats)
@@ -229,7 +311,8 @@ def _print_result(result: AnalysisResult) -> None:
 def analyze(
     channel_id: ChannelOpt = None,
     video_id: VideoOpt = None,
-    limit: LimitOpt = 5,
+    playlist: PlaylistOpt = None,
+    limit: OptionalLimitOpt = None,
     force: ForceOpt = False,
     refresh: Annotated[
         bool,
@@ -255,8 +338,9 @@ def analyze(
     """Full pipeline: collection -> transcript -> 4 criteria -> moments -> reports.
 
     With two or more episodes, also writes the cross-episode report (`consolidate`).
+    A playlist (`--playlist URL`) is analyzed whole unless `--limit` is given.
     """
-    require_target(channel_id, video_id)
+    require_target(channel_id, video_id, playlist)
     opts = RunOptions(
         force=force,
         refresh_comments=refresh,
@@ -266,27 +350,30 @@ def analyze(
     try:
         ctx = build_context(config, verbose, opts)
         pipe = Pipeline(ctx)
-        if channel_id and not video_id:
-            videos = pipe.discover_channel(channel_id, limit)
-        else:
-            videos = pipe.resolve_videos(None, _ids(video_id), limit, fetch_missing=True)
+        videos, default_name = _discover(pipe, channel_id, video_id, playlist, limit)
     except (ConfigurationError, MomentaError) as exc:
         raise _fail(exc) from exc
+    name = name or default_name
 
     results: list[AnalysisResult] = []
     failures: dict[str, dict[str, str]] = {}
-    for i, video in enumerate(videos, 1):
-        console.rule(f"[{i}/{len(videos)}] {video.title[:70]}")
-        try:
-            result, report = pipe.analyze_video(video)
-        except MomentaError as exc:  # an unexpected failure does not stop the other videos
-            failures[video.id] = {"pipeline": str(exc)}
-            continue
-        if report.failed:
-            failures[video.id] = report.failed
-        if result is not None:
-            results.append(result)
-            _print_result(result)
+    with _progress(len(videos)) as bar:
+        for i, video in enumerate(videos, 1):
+            bar.set_postfix_str(f"ok {len(results)} · failed {len(failures)} · {video.title[:40]}")
+            console.rule(f"[{i}/{len(videos)}] {video.title[:70]}")
+            try:
+                result, report = pipe.analyze_video(video)
+            except MomentaError as exc:  # an unexpected failure does not stop the other videos
+                failures[video.id] = {"pipeline": str(exc)}
+                bar.update()
+                continue
+            if report.failed:
+                failures[video.id] = report.failed
+            if result is not None:
+                results.append(result)
+                _print_result(result)
+            bar.update()
+        bar.set_postfix_str(f"ok {len(results)} · failed {len(failures)}")
 
     console.print(f"\n[green]{len(results)}/{len(videos)} episode(s) analyzed.[/]")
     formats = _formats(ctx, output)
@@ -485,21 +572,31 @@ def report(
 def consolidate(
     channel_id: ChannelOpt = None,
     video_id: VideoOpt = None,
-    limit: LimitOpt = 5,
+    playlist: PlaylistOpt = None,
+    limit: OptionalLimitOpt = None,
     target_minutes: TargetOpt = None,
     name: NameOpt = None,
     output: OutputOpt = None,
     verbose: VerboseOpt = False,
     config: ConfigOpt = None,
 ) -> None:
-    """Best moments across episodes, from the saved results (no API calls).
+    """Best moments across episodes, from the saved results.
 
     Replay highlights first (by estimated replays = views x share of the curve), then
     the best remaining moments by global score, until the duration budget is filled.
+    With `--playlist`, the playlist is listed from YouTube (a few quota units).
     """
     ctx = build_context(config, verbose)
     pipe = Pipeline(ctx)
-    videos = _videos(pipe, channel_id, video_id, limit)
+    if playlist:
+        require_target(channel_id, video_id, playlist)
+        try:
+            videos, default_name = _discover(pipe, None, None, playlist, limit)
+        except (ConfigurationError, MomentaError) as exc:
+            raise _fail(exc) from exc
+        name = name or default_name
+    else:
+        videos = _videos(pipe, channel_id, video_id, limit or DEFAULT_LIMIT)
     results = [r for v in videos if (r := pipe.load_result(v.id))]
     missing = [v.id for v in videos if v.id not in {r.video.id for r in results}]
     for vid in missing:

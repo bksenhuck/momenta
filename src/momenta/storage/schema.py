@@ -23,6 +23,7 @@ class ChannelRow(Base):
     title: Mapped[str] = mapped_column(String)
     description: Mapped[str] = mapped_column(Text, default="")
     uploads_playlist_id: Mapped[str] = mapped_column(String)
+    thumbnail_url: Mapped[str] = mapped_column(String, default="")
     fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 

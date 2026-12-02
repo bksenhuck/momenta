@@ -44,6 +44,14 @@ class CompiledMoment(DomainModel):
     justification: str = ""
 
 
+class ChannelSummary(DomainModel):
+    id: str
+    title: str
+    url: str
+    thumbnail_url: str  # channel avatar; empty when unknown
+    episodes: int
+
+
 class EpisodeSummary(DomainModel):
     video_id: str
     title: str
@@ -84,6 +92,7 @@ class Compilation(DomainModel):
     selected_seconds: float
     replay_coverage: float | None  # of the selected moments
     moments: tuple[CompiledMoment, ...]
+    channels: tuple[ChannelSummary, ...] = ()
     episodes: tuple[EpisodeSummary, ...]
     coverage: tuple[CoveragePoint, ...]
     parameters: dict[str, object]

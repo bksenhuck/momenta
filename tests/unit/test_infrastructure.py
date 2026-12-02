@@ -4,8 +4,9 @@ import json
 import logging
 
 import pytest
+import typer
 
-from momenta.cli.options import normalize_video_id
+from momenta.cli.options import normalize_playlist_id, normalize_video_id
 from momenta.core.exceptions import ConfigurationError, TransientServiceError
 from momenta.infrastructure.http import with_retries
 from momenta.infrastructure.logging import (
@@ -108,3 +109,21 @@ def test_fingerprint_changes_with_params() -> None:
 )
 def test_normalize_video_id(value: str, expected: str) -> None:
     assert normalize_video_id(value) == expected
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "PLabc123",
+        "https://youtube.com/playlist?list=PLabc123&si=teLVbn259_i6ITmb",
+        "https://www.youtube.com/watch?v=Tq5ctdXE3EQ&list=PLabc123&index=2",
+        "youtube.com/playlist?list=PLabc123",
+    ],
+)
+def test_normalize_playlist_id(value: str) -> None:
+    assert normalize_playlist_id(value) == "PLabc123"
+
+
+def test_normalize_playlist_id_rejects_url_without_list() -> None:
+    with pytest.raises(typer.BadParameter):
+        normalize_playlist_id("https://www.youtube.com/watch?v=Tq5ctdXE3EQ")

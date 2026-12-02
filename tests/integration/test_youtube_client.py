@@ -74,7 +74,7 @@ class FakeApi:
         self.requests: list[httpx.Request] = []
         self.fail_once: dict[str, int] = {}
 
-    def __call__(self, request: httpx.Request) -> httpx.Response:  # noqa: PLR0911
+    def __call__(self, request: httpx.Request) -> httpx.Response:  # noqa: PLR0911, PLR0912
         self.requests.append(request)
         resource = request.url.path.rsplit("/", 1)[-1]
         p = request.url.params
@@ -96,7 +96,17 @@ class FakeApi:
                     ]
                 },
             )
+        if resource == "playlists":
+            if p["id"] != "PL1":
+                return httpx.Response(200, json={"items": []})
+            snippet = {"title": "Best of", "channelId": "UC1", "channelTitle": "Canal"}
+            return httpx.Response(200, json={"items": [{"id": "PL1", "snippet": snippet}]})
         if resource == "playlistItems":
+            if p["playlistId"] == "PL1":
+                ids = ["v3", "short", "v1"]
+                return httpx.Response(
+                    200, json={"items": [{"contentDetails": {"videoId": i}} for i in ids]}
+                )
             ids = ["short", "live", "priv", "v1", "gone", "v2", "v3"]
             return httpx.Response(
                 200, json={"items": [{"contentDetails": {"videoId": i}} for i in ids]}
@@ -179,6 +189,21 @@ def test_lists_only_public_full_episodes(api: FakeApi) -> None:
     assert [v.id for v in videos] == ["v1", "v2", "v3"]
     assert videos[0].duration_seconds == 3723
     assert yt.list_videos(channel, limit=2, min_duration_seconds=600)[-1].id == "v2"
+
+
+def test_playlist_keeps_order_and_skips_short_videos(api: FakeApi) -> None:
+    yt = client(api)
+    playlist = yt.get_playlist("PL1")
+    assert (playlist.title, playlist.channel_id, playlist.channel_title) == (
+        "Best of",
+        "UC1",
+        "Canal",
+    )
+    videos = yt.list_playlist_videos("PL1", min_duration_seconds=600)
+    assert [v.id for v in videos] == ["v3", "v1"]
+    assert [v.id for v in yt.list_playlist_videos("PL1", limit=1)] == ["v3"]
+    with pytest.raises(ResourceNotFoundError):
+        yt.get_playlist("PLnope")
 
 
 def test_unknown_channel(api: FakeApi) -> None:

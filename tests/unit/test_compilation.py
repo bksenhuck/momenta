@@ -19,6 +19,7 @@ from momenta.compilation import (
 )
 from momenta.core.models import (
     AnalysisResult,
+    Channel,
     FinalMoment,
     HeatmapPoint,
     ReplayHeatmap,
@@ -228,3 +229,17 @@ def test_compilation_reports(tmp_path: Path) -> None:
     assert json.loads((cdir / "report.json").read_text())["name"] == compilation.name
     index = (tmp_path / "index.html").read_text()
     assert f"consolidated/{compilation.name}/report.html" in index
+
+
+def test_compilation_shows_channel_header(tmp_path: Path) -> None:
+    logo = "https://yt3.ggpht.com/logo=s240"
+    channel = Channel(id="UCtest", title="Podcast", uploads_playlist_id="UU", thumbnail_url=logo)
+    results = [analysis("a", [moment("a", 1, 0, 60)]), analysis("b", [moment("b", 1, 0, 60)])]
+    compilation = CompilationBuilder(CompilationConfig()).build(
+        results, channels={"UCtest": channel}, now=NOW
+    )
+    [summary] = compilation.channels
+    assert (summary.title, summary.thumbnail_url, summary.episodes) == ("Podcast", logo, 2)
+    ReportService(tmp_path).write_compilation(compilation, ["html"])
+    html = (tmp_path / "consolidated" / compilation.name / "report.html").read_text()
+    assert html.index(logo) < html.index("Analyzed episodes")
