@@ -1,0 +1,93 @@
+# Momenta - default algorithm configuration.
+# Secrets and paths come from environment variables (.env); only parameters here.
+# Formulas are documented in docs/scoring.md
+
+collection:
+  min_duration_seconds: 600        # skips Shorts/trailers
+  max_comments_per_video: 2000     # threads (each page = 100 threads = 1 quota unit)
+  comment_order: relevance         # relevance | time
+  fetch_all_replies: true
+  max_reply_threads_per_video: 200
+  max_replies_per_thread: 500
+  quota_budget: 9000               # units per run (default daily quota: 10,000)
+  refresh_after_hours: null        # re-collect comments after N hours (null = never)
+
+transcription:
+  providers: [file, audio, youtube_captions]   # attempt order
+  transcripts_dir: transcripts     # relative to MOMENTA_DATA_DIR
+  audio_dir: audio
+  enable_youtube_captions: false   # UNOFFICIAL source - see docs/decisions/0004
+  caption_languages: [pt, en]
+  whisper:
+    model: large-v3
+    device: auto
+    compute_type: auto
+    language: null
+    vad_filter: true
+    beam_size: 5
+
+timestamps:
+  enabled: true
+  window_seconds: 30
+  max_region_span_seconds: 120
+  pre_roll_seconds: 5
+  default_moment_seconds: 45
+  anchor_before_seconds: 30        # interval anchored on the most cited timestamp
+  anchor_after_seconds: 60
+  # navigation_patterns: [...]     # regex; default in src/momenta/analysis/text_filters.py
+  index_comment_threshold: 4
+  min_unique_authors: 1
+  likes_weight: 0.5
+  replies_weight: 0.25
+
+semantic:
+  enabled: true
+  embedder: sentence-transformers  # sentence-transformers | hashing (tests only)
+  model: sentence-transformers/paraphrase-multilingual-mpnet-base-v2
+  device: auto
+  algorithm: agglomerative         # agglomerative | hdbscan
+  distance_threshold: 0.7
+  min_cluster_size: 3
+  min_unique_authors: 3
+  min_comment_words: 3
+  matching:
+    window_seconds: 45
+    stride_seconds: 15
+    min_similarity: 0.45
+    min_margin: 0.05
+
+engagement:
+  enabled: true
+  diversity_exponent: 0.5
+
+replay:
+  enabled: false                   # UNOFFICIAL source - see docs/decisions/0004
+  retry_missing_after_hours: 24    # "no curve yet" answers are fetched again after this
+  ignore_first_seconds: 30
+  min_intensity: 0.4
+  peak_quantile: 0.85
+
+aggregation:
+  weights:                         # initial hypotheses; recalibrate with `momenta evaluate`
+    timestamps: 0.35
+    semantic: 0.25
+    engagement: 0.20
+    replay: 0.20
+  merge_gap_seconds: 15
+  min_moment_seconds: 30
+  max_moment_seconds: 240
+  topic_split_similarity: 0.25
+  top_k: 10
+
+compilation:                       # cross-episode ranking (docs/scoring.md, section 6)
+  target_minutes: 20               # duration budget; null = no cut line
+  highlight_min_concentration: 3.0 # replay share >= 3x the time share ...
+  highlight_min_share: 0.05        # ... and >= 5% of the episode's replays
+  episode_weight: 0.4              # global = 0.4 * episode score + 0.6 * audience
+  replay_weight: 0.7               # audience = replay (views x share, log) ...
+  comments_weight: 0.3             # ... + comments (authors, likes, replies, log)
+  max_moments_per_video: null
+  checkpoints_minutes: [5, 10, 15, 20, 30, 45, 60]
+
+reporting:
+  formats: [html, json, csv]

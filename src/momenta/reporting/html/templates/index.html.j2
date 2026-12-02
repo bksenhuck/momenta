@@ -1,0 +1,25 @@
+{% extends "_base.html.j2" %}
+{% block title %}{{ title }} · Momenta{% endblock %}
+{% block content %}
+<p class="muted small"><a href="../index.html">← all channels</a> · <a href="moments.csv">moments.csv</a></p>
+<h1>{{ title }}</h1>
+<p class="muted small">{{ results | length }} episode(s) analyzed</p>
+{% for r in results %}
+<div class="card">
+  <div class="moment-head">
+    <a class="moment-title" href="{{ links[r.video.id] }}">{{ r.video.title }}</a>
+    <span class="muted small">{{ r.video.published_at.strftime('%Y-%m-%d') }} · {{ r.video.duration_seconds | ts }}</span>
+  </div>
+  {% if r.moments %}
+  <table class="small" style="margin-top:8px">
+    {% for m in r.moments[:3] %}
+    <tr><td style="width:2ch"><b>{{ m.rank }}</b></td>
+        <td><a href="{{ m.url }}" target="_blank" rel="noopener">{{ m.interval.start | ts }}</a></td>
+        <td>{{ m.title }}</td><td class="score">{{ "%.2f" | format(m.final_score) }}</td></tr>
+    {% endfor %}
+  </table>
+  {% else %}<p class="muted small">No moment identified.</p>{% endif %}
+  {% if r.warnings %}<p class="small muted">⚠ {{ r.warnings | join(" · ") }}</p>{% endif %}
+</div>
+{% endfor %}
+{% endblock %}

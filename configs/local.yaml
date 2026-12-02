@@ -1,0 +1,21 @@
+# Configuration for local testing: same as default.yaml, but with the
+# unofficial (opt-in) sources turned on - public captions and Most Replayed.
+# Read docs/decisions/0004-most-replayed.md before using it at scale.
+
+transcription:
+  enable_youtube_captions: true
+
+replay:
+  enabled: true
+
+# Ranking driven by Most Replayed: replay peaks order the moments and the
+# comments (timestamps, semantic, engagement) only refine the interval, produce
+# title/justification and break ties between similar peaks (max. 0.20 of the score).
+# Videos without a replay curve: the weights are renormalized and the comments
+# rank on their own (keeping the 2:1:1 ratio).
+aggregation:
+  weights:
+    replay: 0.80
+    timestamps: 0.10
+    semantic: 0.05
+    engagement: 0.05

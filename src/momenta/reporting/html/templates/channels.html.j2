@@ -1,0 +1,27 @@
+{% extends "_base.html.j2" %}
+{% block title %}Momenta{% endblock %}
+{% block content %}
+<h1>Momenta</h1>
+<p class="muted small">{{ channels | length }} channel(s)</p>
+{% for c in channels %}
+<div class="card">
+  <div class="moment-head">
+    <a class="moment-title" href="{{ c.dirname }}/index.html">{{ c.title }}</a>
+    <span class="muted small">{{ c.episodes }} episode(s) · {{ c.moments }} moment(s)</span>
+  </div>
+</div>
+{% else %}
+<p class="muted">No reports generated.</p>
+{% endfor %}
+{% if compilations %}
+<h2>Best moments across episodes</h2>
+{% for c in compilations %}
+<div class="card">
+  <div class="moment-head">
+    <a class="moment-title" href="{{ c.path }}">{{ c.name }}</a>
+    <span class="muted small">{{ c.episodes }} episode(s) · {{ c.moments }} moment(s) · {{ c.selected_seconds | ts }} · {{ c.generated_at }}</span>
+  </div>
+</div>
+{% endfor %}
+{% endif %}
+{% endblock %}

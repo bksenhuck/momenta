@@ -1,0 +1,130 @@
+{% extends "_base.html.j2" %}
+{% block title %}Best moments · {{ c.episodes | length }} episodes · Momenta{% endblock %}
+{% block main_class %}wide{% endblock %}
+{% block content %}
+{% set highlights = c.moments | selectattr("tier", "equalto", Tier.HIGHLIGHT) | list %}
+{% set fill = c.moments | selectattr("tier", "equalto", Tier.FILL) | list %}
+{% set chosen = c.moments | selectattr("selected") | list %}
+<p class="muted small"><a href="../../index.html">← all channels</a> · <a href="report.json">report.json</a> · <a href="moments.csv">moments.csv</a></p>
+<h1>Best moments across {{ c.episodes | length }} episodes</h1>
+<p class="muted small">{{ c.name }} · generated {{ c.generated_at.strftime('%Y-%m-%d %H:%M') }} UTC</p>
+
+<div class="card grid">
+  <div class="kv"><b>Episodes</b>{{ c.episodes | length }}</div>
+  <div class="kv"><b>Candidate moments</b>{{ c.moments | length }} · {{ c.total_seconds | minutes }}</div>
+  <div class="kv"><b>Replay highlights</b>{{ highlights | length }}</div>
+  <div class="kv"><b>Target</b>{{ (c.target_seconds | minutes) if c.target_seconds else "no limit" }}</div>
+  <div class="kv"><b>Compilation</b>{{ chosen | length }} moments · {{ c.selected_seconds | minutes }}</div>
+  <div class="kv"><b>Replays covered (est.)</b>{{ c.replay_coverage | pct1 }}</div>
+</div>
+
+<h2>Analyzed episodes</h2>
+<div class="episodes">
+  {% for e in c.episodes %}
+  <div class="card episode" style="margin:0">
+    <a href="{{ e.url }}" target="_blank" rel="noopener"><img src="{{ e.thumbnail_url }}" alt="Thumbnail of {{ e.title }}" loading="lazy"></a>
+    <div class="ep-title"><a href="{{ e.url }}" target="_blank" rel="noopener">{{ e.title }}</a></div>
+    <div class="small"><a href="https://www.youtube.com/channel/{{ e.channel_id }}" target="_blank" rel="noopener">{{ e.channel_title }}</a></div>
+    <div class="muted small">{{ e.published_at.strftime('%Y-%m-%d') }} · {{ e.duration_seconds | ts }} · {{ e.view_count | thousands }} views</div>
+    <div class="muted small">{{ e.selected }} of {{ e.moments }} moments in the compilation · {{ e.selected_seconds | ts }}{% if not e.has_heatmap %} · no Most Replayed curve yet{% endif %}</div>
+  </div>
+  {% endfor %}
+</div>
+
+<h2>Duration vs. coverage</h2>
+<div class="card">
+  <p class="muted small">How long the compilation gets as more moments are included, in the same order as below. "Replays covered" is the estimated share of all replays of the episodes (views × share of the curve) that lands in the compilation.</p>
+  <table>
+    <tr><th>Budget</th><th>Moments</th><th>Episodes</th><th>Actual length</th><th>Replays covered (est.)</th></tr>
+    {% for p in c.coverage %}
+    <tr{% if c.target_seconds and (p.minutes * 60) == c.target_seconds %} style="font-weight:600"{% endif %}>
+      <td>{{ p.minutes }} min{% if c.target_seconds and (p.minutes * 60) == c.target_seconds %} ← target{% endif %}</td>
+      <td>{{ p.moments }}</td><td>{{ p.episodes }}</td><td>{{ p.seconds | minutes }}</td>
+      <td>
+        {% if p.replay_coverage is not none %}
+        <div class="bars" style="grid-template-columns: 1fr 56px; margin:0"><div class="bar"><span style="width: {{ (p.replay_coverage * 100) | round(1) }}%; background: var(--c-replay)"></span></div><span class="small">{{ p.replay_coverage | pct1 }}</span></div>
+        {% else %}—{% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+  </table>
+</div>
+
+{% macro moment_rows(items) %}
+<div class="table-wrap">
+<table class="small">
+  <tr><th>#</th><th>In</th><th>Moment</th><th>Episode</th><th>Length</th><th>Total</th><th title="share of the episode's replays inside the moment">Replay share</th><th title="replay share / time share">Conc.</th><th title="views × replay share (estimate)">Est. replays</th><th>Comments</th><th>Score</th></tr>
+  {% for m in items %}
+  <tr{% if not m.selected %} class="muted"{% endif %}>
+    <td><b>{{ m.position }}</b></td>
+    <td>{% if m.selected %}✓{% else %}–{% endif %}</td>
+    <td style="min-width:220px">
+      <a href="{{ m.url }}" target="_blank" rel="noopener">▶ {{ m.interval.start | ts }}–{{ m.interval.end | ts }}</a>
+      <div>{{ m.title }}</div>
+      {% if m.transcript_excerpt %}<details><summary>excerpt</summary><blockquote>{{ m.transcript_excerpt }}</blockquote></details>{% endif %}
+    </td>
+    <td>{{ m.video_title | truncate(48) }}<div class="muted">#{{ m.episode_rank }} in the episode</div></td>
+    <td>{{ m.duration_seconds | ts }}</td>
+    <td>{% if m.selected %}{{ m.cumulative_seconds | ts }}{% endif %}</td>
+    <td>{% if m.replay_share is not none %}{{ m.replay_share | pct1 }}<div class="muted">in {{ m.time_share | pct1 }} of the time</div>{% else %}<span class="muted">no curve</span>{% endif %}</td>
+    <td>{{ "%.1f×" | format(m.concentration) if m.concentration is not none else "—" }}</td>
+    <td>{{ m.estimated_replay_views | thousands }}</td>
+    <td>{{ m.unique_authors }} author{{ "s" if m.unique_authors != 1 }}<div class="muted">{{ m.total_likes }} like{{ "s" if m.total_likes != 1 }} · {{ m.total_replies }} repl{{ "ies" if m.total_replies != 1 else "y" }}</div></td>
+    <td class="score">{{ "%.2f" | format(m.global_score) }}<div class="muted small" style="font-weight:400">ep. {{ "%.2f" | format(m.episode_score) }}</div></td>
+  </tr>
+  {% endfor %}
+</table>
+</div>
+{% endmacro %}
+
+<h2>1. Replay highlights</h2>
+<div class="card">
+  <p class="muted small">Excerpts the audience clearly came back to: at least {{ "%.1f" | format(c.parameters.highlight_min_concentration) }}× more replays than their length explains and at least {{ c.parameters.highlight_min_share | pct1 }} of the episode's replays. Ordered by estimated replays, so a strong peak in a smaller episode can beat a weaker one in a bigger episode.</p>
+  {% if highlights %}{{ moment_rows(highlights) }}{% else %}<p class="muted">No moment met the highlight criteria (or no episode has a Most Replayed curve).</p>{% endif %}
+</div>
+
+<h2>2. Fill: best remaining moments</h2>
+<div class="card">
+  <p class="muted small">Ordered by the global score: {{ c.parameters.episode_weight | pct }} in-episode score + {{ (1 - c.parameters.episode_weight) | pct }} audience (replays and comments in absolute numbers, log-scaled). Moments marked "–" do not fit within the budget.</p>
+  {% if fill %}{{ moment_rows(fill) }}{% else %}<p class="muted">No further moments.</p>{% endif %}
+</div>
+
+<h2>Episodes breakdown</h2>
+<div class="card">
+<div class="table-wrap">
+<table class="small">
+  <tr><th>Episode</th><th>Views</th><th>Moments</th><th>Highlights</th><th>In compilation</th><th>Max conc.</th><th>Replays covered</th></tr>
+  {% for e in c.episodes %}
+  <tr>
+    <td style="min-width:240px"><a href="{{ e.url }}" target="_blank" rel="noopener">{{ e.title | truncate(70) }}</a>
+      <div class="muted">{{ e.published_at.strftime('%Y-%m-%d') }} · {{ e.duration_seconds | ts }}{% if not e.has_heatmap %} · no Most Replayed curve{% endif %}</div>
+      {% set curve = curve_path(e.heatmap, e.duration_seconds) %}
+      {% if curve %}
+      <svg class="heatmap" style="height:34px" viewBox="0 0 1000 60" preserveAspectRatio="none" role="img" aria-label="Most Replayed curve with the selected moments">
+        {% for m in c.moments if m.video_id == e.video_id and m.selected %}
+        <rect x="{{ (m.interval.start / e.duration_seconds * 1000) | round(1) }}" y="0" width="{{ ((m.interval.end - m.interval.start) / e.duration_seconds * 1000) | round(1) }}" height="60"><title>#{{ m.position }} {{ m.interval.start | ts }}</title></rect>
+        {% endfor %}
+        <polygon points="{{ curve }}"/>
+      </svg>
+      {% endif %}
+    </td>
+    <td>{{ e.view_count | thousands }}</td>
+    <td>{{ e.moments }}</td>
+    <td>{{ e.highlights }}</td>
+    <td>{{ e.selected }} · {{ e.selected_seconds | ts }}</td>
+    <td>{{ "%.1f×" | format(e.max_concentration) if e.max_concentration is not none else "—" }}</td>
+    <td>{{ e.covered_replay_share | pct1 }}</td>
+  </tr>
+  {% endfor %}
+</table>
+</div>
+</div>
+
+<h2>How to read this</h2>
+<div class="card small">
+  <p><b>Replay share</b>: the Most Replayed curve comes normalized per video (peak = 1), so YouTube gives its shape, not replay counts. The share is the area of the curve inside the moment divided by the area of the whole curve.</p>
+  <p><b>Concentration</b>: replay share ÷ share of the episode's time. 4× means the excerpt holds four times more replays than its length alone would explain.</p>
+  <p><b>Estimated replays</b>: views × replay share. This is an <i>estimate</i>: it assumes an episode's replay volume is proportional to its views, which holds best between episodes of the same channel and format.</p>
+  <p><b>Comments</b>: unique authors, likes and replies of the comments that point at the moment, in absolute numbers. Episodes without a curve compete only on comments and the in-episode score.</p>
+</div>
+{% endblock %}

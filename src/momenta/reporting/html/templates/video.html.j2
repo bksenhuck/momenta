@@ -1,0 +1,125 @@
+{% extends "_base.html.j2" %}
+{% block title %}{{ r.video.title }} · Momenta{% endblock %}
+{% block content %}
+<p class="muted small"><a href="../../index.html">← channel episodes</a> · <a href="report.json">report.json</a> · <a href="moments.csv">moments.csv</a></p>
+<h1>{{ r.video.title }}</h1>
+<p class="muted small">
+  <a href="{{ r.video.url }}" target="_blank" rel="noopener">{{ r.video.url }}</a>
+  · {{ r.video.published_at.strftime('%Y-%m-%d') }} · duration {{ r.video.duration_seconds | ts }}
+</p>
+
+<div class="card grid">
+  <div class="kv"><b>Moments</b>{{ r.moments | length }}</div>
+  <div class="kv"><b>Views</b>{{ "{:,}".format(r.video.view_count) if r.video.view_count is not none else "—" }}</div>
+  <div class="kv"><b>Comments (API)</b>{{ r.video.comment_count if r.video.comment_count is not none else "—" }}</div>
+  <div class="kv"><b>Transcript</b>{{ r.transcript_source if r.transcript_available else "unavailable" }}</div>
+</div>
+
+{% if r.warnings %}
+<div class="card warn small">
+  {% for w in r.warnings %}<div>⚠ {{ w }}</div>{% endfor %}
+</div>
+{% endif %}
+
+<h2>Criteria</h2>
+<div class="card">
+<table>
+  <tr><th>Criterion</th><th>Status</th><th>Configured weight</th><th>Candidates</th><th>Version</th><th>Note</th></tr>
+  {% for c in Criterion %}
+  {% set s = r.criteria.get(c) %}
+  <tr>
+    <td>{{ LABELS[c] }}</td>
+    <td>{% if s %}<span class="pill {{ s.status.value }}">{{ s.status.value }}</span>{% else %}—{% endif %}</td>
+    <td>{{ r.weights.get(c, 0) | pct }}</td>
+    <td>{{ s.candidate_count if s else "—" }}</td>
+    <td class="small muted">{{ s.algorithm_version if s else "" }}</td>
+    <td class="small">{{ s.reason or "" if s else "" }}</td>
+  </tr>
+  {% endfor %}
+</table>
+</div>
+
+{% if heatmap %}
+<h2>Most Replayed and selected moments</h2>
+<div class="card">
+<svg class="heatmap" viewBox="0 0 1000 60" preserveAspectRatio="none" role="img" aria-label="Most Replayed curve with the highlighted moments">
+  {% for m in r.moments %}
+  <rect x="{{ (m.interval.start / duration * 1000) | round(1) }}" y="0" width="{{ ((m.interval.end - m.interval.start) / duration * 1000) | round(1) }}" height="60"><title>#{{ m.rank }} {{ m.interval.start | ts }}</title></rect>
+  {% endfor %}
+  <polygon points="{{ heatmap }}"/>
+</svg>
+<div class="muted small" style="display:flex;justify-content:space-between"><span>00:00</span><span>{{ r.video.duration_seconds | ts }}</span></div>
+</div>
+{% endif %}
+
+<h2>Ranking</h2>
+{% if not r.moments %}
+<div class="card muted">No moment identified with the available signals.</div>
+{% endif %}
+{% for m in r.moments %}
+<div class="card" id="m{{ m.rank }}">
+  <div class="moment-head">
+    <span class="rank">{{ m.rank }}</span>
+    <span class="moment-title">{{ m.title }}</span>
+    <span class="score">{{ "%.2f" | format(m.final_score) }}</span>
+  </div>
+  <p class="small" style="margin:4px 0 0">
+    <a href="{{ m.url }}" target="_blank" rel="noopener">▶ {{ m.interval.start | ts }} – {{ m.interval.end | ts }}</a>
+    <span class="muted">· {{ m.comment_count }} comments · {{ m.unique_authors }} authors · {{ m.total_likes }} likes · {{ m.total_replies }} replies
+    {% if m.replay_intensity is not none %}· replay {{ "%.2f" | format(m.replay_intensity) }}{% endif %}
+    {% if m.semantic_confidence is not none %}· semantic conf. {{ "%.2f" | format(m.semantic_confidence) }}{% endif %}</span>
+  </p>
+
+  <div class="bars">
+    {% for c in Criterion %}
+    {% set v = m.criterion_scores.get(c) %}
+    <span>{{ LABELS[c] }}</span>
+    {% if v is none %}
+      <span class="na small">unavailable</span><span></span>
+    {% else %}
+      <div class="bar"><span style="width: {{ (v * 100) | round(1) }}%; background: var(--c-{{ c.value }})"></span></div>
+      <span class="small">{{ "%.2f" | format(v) }}</span>
+    {% endif %}
+    {% endfor %}
+  </div>
+
+  {% if m.transcript_excerpt %}<blockquote>{{ m.transcript_excerpt }}</blockquote>{% endif %}
+  <p class="small"><b>Why it was selected:</b> {{ m.justification }}</p>
+
+  <details>
+    <summary>Evidence ({{ m.sources | length }})</summary>
+    <table class="small">
+      <tr><th>Criterion</th><th>Interval</th><th>Score</th><th>Conf.</th><th>Detail</th></tr>
+      {% for s in m.sources %}
+      <tr>
+        <td>{{ LABELS[s.criterion] }}</td>
+        <td>{{ s.interval.start | ts }}–{{ s.interval.end | ts }}</td>
+        <td>{{ "%.2f" | format(s.score) }}</td>
+        <td>{{ "%.2f" | format(s.confidence) }}</td>
+        <td>{{ s.justification }}
+          {% if isinstance(s.evidence, SemanticCluster) %}
+            {% for c in s.evidence.representative_comments %}<div class="muted">“{{ c }}”</div>{% endfor %}
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </table>
+  </details>
+</div>
+{% endfor %}
+
+{% set sem = r.criteria.get(Criterion.SEMANTIC) %}
+{% if sem and sem.diagnostics.get("unmatched_clusters") %}
+<h2>Topics discussed with no match in the transcript</h2>
+<div class="card">
+  <p class="muted small">Groups of similar comments that could not be confidently matched to an excerpt. They are not ranked.</p>
+  <table class="small">
+    <tr><th>Topic</th><th>Authors</th><th>Similarity</th><th>Reason</th></tr>
+    {% for u in sem.diagnostics["unmatched_clusters"] %}
+    <tr><td>{{ u.label }}{% for e in u.examples[:2] %}<div class="muted">“{{ e }}”</div>{% endfor %}</td>
+        <td>{{ u.unique_authors }}</td><td>{{ "%.2f" | format(u.best_similarity) }}</td><td>{{ u.reason }}</td></tr>
+    {% endfor %}
+  </table>
+</div>
+{% endif %}
+{% endblock %}
