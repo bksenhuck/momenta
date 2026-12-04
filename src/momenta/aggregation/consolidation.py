@@ -132,6 +132,9 @@ class Consolidator:
             iv = TimeInterval(start=start, end=start + max(cfg.min_moment_seconds, iv.end - start))
         if cfg.snap_to_transcript and self.transcript and self.transcript.segments:
             iv = self._snap(iv)
+        pad = cfg.edge_padding_seconds
+        if pad > 0:  # a little air on both edges so the cut never starts/ends mid-word
+            iv = TimeInterval(start=max(0.0, iv.start - pad), end=iv.end + pad)
         return iv.clip(video_duration) if video_duration > 0 else iv
 
     def _include_replay_peak(self, group: MomentGroup, iv: TimeInterval) -> TimeInterval:

@@ -15,7 +15,12 @@ from momenta.analysis.engagement import EngagementAnalyzer, EngagementConfig
 from momenta.analysis.replay import ReplayAnalyzer, ReplayConfig
 from momenta.analysis.semantic import HashingEmbedder, SemanticAnalyzer, SemanticConfig
 from momenta.analysis.timestamps import TimestampAnalyzer, TimestampConfig
-from momenta.core.interfaces import Embedder, ReplayProvider, TranscriptProvider
+from momenta.core.interfaces import (
+    Embedder,
+    ReplayProvider,
+    SpeechRecognition,
+    TranscriptProvider,
+)
 from momenta.core.models import (
     AnalysisResult,
     CriterionResult,
@@ -122,11 +127,12 @@ def test_analysis_result_json_roundtrip() -> None:
 class _FakeSTT:
     name = "fake-stt"
 
-    def transcribe(self, audio_path: Path, language: str | None = None) -> list[TranscriptSegment]:
-        return [
+    def transcribe(self, audio_path: Path, language: str | None = None) -> SpeechRecognition:
+        segments = [
             TranscriptSegment(start=1, end=2, text="b"),
             TranscriptSegment(start=0, end=1, text="a"),
         ]
+        return SpeechRecognition(segments, "pt")
 
 
 def _transcript_providers(tmp: Path) -> list[tuple[TranscriptProvider, Video, Video]]:

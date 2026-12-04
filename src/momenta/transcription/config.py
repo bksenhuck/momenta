@@ -34,4 +34,8 @@ class TranscriptionConfig(BaseModel):
     # Unofficial source (public page via yt-dlp). Opt-in: see ADR 0004.
     enable_youtube_captions: bool = False
     caption_languages: list[str] = Field(default_factory=lambda: ["pt", "en"])
+    # Unofficial source: when no audio file exists, download the audio-only stream
+    # with yt-dlp for the `audio` provider (faster-whisper). Opt-in: see ADR 0003.
+    download_audio: bool = False
+    keep_audio: bool = False  # keep downloaded files in audio_dir (re-transcribe later)
     whisper: WhisperConfig = Field(default_factory=WhisperConfig)

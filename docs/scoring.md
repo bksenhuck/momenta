@@ -94,7 +94,9 @@ Final interval: that of the strongest candidate of the **most precise** criterio
 present (timestamps > semantic > engagement > replay) — not the union of all of
 them, so neighboring regions do not chain into multi-minute moments — extended to
 `min_moment_seconds`, cut at `max_moment_seconds`, made to include the moment's
-Most Replayed peak, and snapped to transcript segment boundaries.
+Most Replayed peak, and snapped to transcript segment boundaries. Finally,
+`edge_padding_seconds` (default 1 s) is added before the start and after the end,
+clamped to `[0, video duration]`.
 
 ## 4. Combination
 
@@ -147,6 +149,20 @@ replays; then **fill** by global score. Selection is greedy over the duration
 budget: a moment that does not fit is skipped and shorter ones may still fit.
 `max_moments_per_video` caps how many moments one episode contributes. Every
 parameter lives under `compilation:` in the YAML.
+
+**Duration vs. coverage.** For each budget in `checkpoints_minutes` the report
+shows, besides the estimated replays covered, the *share of the ranking* the
+compilation holds. The global score splits into three parts that add up to it:
+
+```
+episode part  = 0.4 · in_episode_score
+replay part   = 0.6 · 0.7 · replay        # 0 when the episode has no curve
+comments part = 0.6 · 0.3 · comments      # 0.6 · comments when it has none
+```
+
+Each column is `Σ part over the selected moments ÷ Σ part over all candidate
+moments`; **total** is the same ratio for the whole global score (so it is a mix
+of the three, weighted by how much each part contributes across the set).
 
 Limitations: the curve has ~100 bins (≈ 30–40 s each in a 1 h episode), so the
 share of short moments is approximated by proportional overlap; and the

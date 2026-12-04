@@ -28,6 +28,8 @@ class AggregationConfig(BaseModel):
     # Do not merge neighbors whose transcript excerpts are less similar than this.
     topic_split_similarity: float | None = Field(default=0.25, ge=-1, le=1)
     snap_to_transcript: bool = True
+    # Extra seconds added before the start and after the end of every final moment.
+    edge_padding_seconds: float = Field(default=1.0, ge=0)
     top_k: int = Field(default=10, ge=1)
     min_final_score: float = Field(default=0.0, ge=0, le=1)
 

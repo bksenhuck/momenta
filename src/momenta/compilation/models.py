@@ -82,6 +82,14 @@ class CoveragePoint(DomainModel):
     seconds: float
     # Share of all estimated replays (across episodes with a curve) inside the compilation.
     replay_coverage: float | None = None
+    # Share of the ranking held by the compilation, over all candidate moments. The
+    # global score of a moment = episode part + replay part + comments part, so each
+    # column is "sum of that part in the compilation / sum over every candidate", and
+    # ranking_coverage is the same for the whole score (a mix of the three).
+    episode_score_coverage: float | None = None
+    replay_score_coverage: float | None = None  # None when no episode has a curve
+    comment_score_coverage: float | None = None
+    ranking_coverage: float | None = None
 
 
 class Compilation(DomainModel):
@@ -91,6 +99,7 @@ class Compilation(DomainModel):
     total_seconds: float  # all candidate moments together
     selected_seconds: float
     replay_coverage: float | None  # of the selected moments
+    ranking_coverage: float | None = None  # share of the total global score selected
     moments: tuple[CompiledMoment, ...]
     channels: tuple[ChannelSummary, ...] = ()
     episodes: tuple[EpisodeSummary, ...]

@@ -76,11 +76,18 @@ def build_transcription_service(
                 FasterWhisperSTT,
             )
 
+            downloader = None
+            if config.download_audio:
+                from momenta.transcription.providers.youtube_audio import YouTubeAudioDownloader
+
+                downloader = YouTubeAudioDownloader(resolve(config.audio_dir))
             providers.append(
                 AudioFileTranscriptProvider(
                     resolve(config.audio_dir),
                     FasterWhisperSTT(config.whisper),
                     config.whisper.language,
+                    downloader=downloader,
+                    keep_audio=config.keep_audio,
                 )
             )
         elif name == "youtube_captions" and config.enable_youtube_captions:

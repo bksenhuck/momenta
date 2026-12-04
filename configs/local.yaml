@@ -1,9 +1,11 @@
 # Configuration for local testing: same as default.yaml, but with the
-# unofficial (opt-in) sources turned on - public captions and Most Replayed.
+# unofficial (opt-in) sources turned on - audio download, public captions and
+# Most Replayed.
 # Read docs/decisions/0004-most-replayed.md before using it at scale.
 
 transcription:
-  enable_youtube_captions: true
+  enable_youtube_captions: true    # fallback when the audio cannot be transcribed
+  download_audio: true             # audio-only via yt-dlp -> Whisper (preferred source)
 
 replay:
   enabled: true

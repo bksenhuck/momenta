@@ -9,6 +9,7 @@ doubles injected.
 from momenta.core.interfaces.providers import (
     Embedder,
     ReplayProvider,
+    SpeechRecognition,
     SpeechToText,
     TranscriptProvider,
     YouTubeGateway,
@@ -25,6 +26,7 @@ __all__ = [
     "Embedder",
     "ReplayProvider",
     "RunRepository",
+    "SpeechRecognition",
     "SpeechToText",
     "StageRun",
     "TranscriptProvider",

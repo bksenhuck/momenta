@@ -13,12 +13,13 @@ from __future__ import annotations
 import shutil
 import subprocess
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
 import numpy as np
 import numpy.typing as npt
 
 from momenta.core.exceptions import ConfigurationError, MomentaError
+from momenta.core.interfaces import SpeechRecognition
 from momenta.core.models import Transcript, TranscriptSegment, Video
 from momenta.infrastructure.logging import get_logger
 from momenta.transcription.config import WhisperConfig
@@ -87,7 +88,7 @@ class FasterWhisperSTT:
         self._device = device
         return self._model
 
-    def transcribe(self, audio_path: Path, language: str | None = None) -> list[TranscriptSegment]:
+    def transcribe(self, audio_path: Path, language: str | None = None) -> SpeechRecognition:
         model = self._load()
         audio = decode_audio(audio_path)
         segments, info = model.transcribe(
@@ -110,18 +111,35 @@ class FasterWhisperSTT:
                 "audio_s": round(len(audio) / SAMPLE_RATE),
             },
         )
-        return out
+        return SpeechRecognition(out, info.language or language or self._cfg.language)
+
+
+class AudioDownloader(Protocol):
+    def download(self, video: Video) -> Path: ...
 
 
 class AudioFileTranscriptProvider:
-    """Transcribe user-provided audio at ``<audio_dir>/<video_id>.<ext>``."""
+    """Transcribe audio at ``<audio_dir>/<video_id>.<ext>``.
+
+    The file is user-provided or, when a ``downloader`` is given (opt-in), fetched on
+    demand; a downloaded file is deleted after transcription unless ``keep_audio``.
+    """
 
     EXTENSIONS = (".wav", ".mp3", ".m4a", ".flac", ".ogg", ".opus", ".webm", ".aac", ".mp4", ".mkv")
 
-    def __init__(self, directory: Path, stt: Any, language: str | None = None) -> None:
+    def __init__(
+        self,
+        directory: Path,
+        stt: Any,
+        language: str | None = None,
+        downloader: AudioDownloader | None = None,
+        keep_audio: bool = False,
+    ) -> None:
         self._dir = directory
         self._stt = stt
         self._language = language
+        self._downloader = downloader
+        self._keep_audio = keep_audio
 
     @property
     def name(self) -> str:
@@ -136,12 +154,21 @@ class AudioFileTranscriptProvider:
 
     def fetch(self, video: Video) -> Transcript | None:
         path = self.find_audio(video.id)
+        downloaded = False
         if path is None:
-            return None
-        segments = self._stt.transcribe(path, self._language)
+            if self._downloader is None:
+                return None
+            path = self._downloader.download(video)
+            downloaded = True
+        try:
+            result = self._stt.transcribe(path, self._language)
+        finally:
+            if downloaded and not self._keep_audio:
+                path.unlink(missing_ok=True)
         return Transcript(
             video_id=video.id,
             source="audio",
+            language=result.language or self._language,
             model=self._stt.name,
-            segments=tuple(sorted(segments, key=lambda s: s.start)),
+            segments=tuple(sorted(result.segments, key=lambda s: s.start)),
         )

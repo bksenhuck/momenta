@@ -16,6 +16,7 @@
   <div class="kv"><b>Target</b>{{ (c.target_seconds | minutes) if c.target_seconds else "no limit" }}</div>
   <div class="kv"><b>Compilation</b>{{ chosen | length }} moments · {{ c.selected_seconds | minutes }}</div>
   <div class="kv"><b>Replays covered (est.)</b>{{ c.replay_coverage | pct1 }}</div>
+  <div class="kv"><b>Ranking covered</b>{{ c.ranking_coverage | pct1 }}</div>
 </div>
 
 {% for ch in c.channels %}
@@ -44,22 +45,35 @@
 </div>
 
 <h2>Duration vs. coverage</h2>
+{% set pw = c.parameters %}
+{% set aw = 1 - pw.episode_weight %}
+{% set rw = aw * pw.replay_weight / (pw.replay_weight + pw.comments_weight) %}
+{% set cw = aw * pw.comments_weight / (pw.replay_weight + pw.comments_weight) %}
+{% macro cov_bar(value, color) %}
+  {% if value is not none %}
+  <div class="bars" style="grid-template-columns: 1fr 48px; margin:0"><div class="bar"><span style="width: {{ (value * 100) | round(1) }}%; background: {{ color }}"></span></div><span class="small">{{ value | pct1 }}</span></div>
+  {% else %}—{% endif %}
+{% endmacro %}
 <div class="card">
-  <p class="muted small">How long the compilation gets as more moments are included, in the same order as below. "Replays covered" is the estimated share of all replays of the episodes (views × share of the curve) that lands in the compilation.</p>
+  <p class="muted small">How long the compilation gets as more moments are included, in the same order as below. "Replays (est.)" is the estimated share of all replays of the episodes (views × share of the curve) that lands in the compilation.</p>
+  <p class="muted small">"Share of the ranking" splits each moment's global score into its parts: <b>episode</b> (score inside its own episode: timestamps, semantic, engagement, replay; weight {{ pw.episode_weight | pct1 }}), <b>replay</b> (estimated replays, log-scaled; weight {{ rw | pct1 }}) and <b>comments</b> (authors, likes and replies, log-scaled; weight {{ cw | pct1 }}). Each column is the sum of that part in the compilation over the sum across all {{ c.moments | length }} candidate moments; <b>total</b> is the same for the whole global score. Episodes without a replay curve give their replay weight to comments.</p>
+  <div class="table-wrap">
   <table>
-    <tr><th>Budget</th><th>Moments</th><th>Episodes</th><th>Actual length</th><th>Replays covered (est.)</th></tr>
+    <tr><th rowspan="2">Budget</th><th rowspan="2">Moments</th><th rowspan="2">Episodes</th><th rowspan="2">Actual length</th><th rowspan="2">Replays (est.)</th><th colspan="4" style="text-align:center">Share of the ranking</th></tr>
+    <tr><th>Episode</th><th>Replay</th><th>Comments</th><th>Total</th></tr>
     {% for p in c.coverage %}
     <tr{% if c.target_seconds and (p.minutes * 60) == c.target_seconds %} style="font-weight:600"{% endif %}>
       <td>{{ p.minutes }} min{% if c.target_seconds and (p.minutes * 60) == c.target_seconds %} ← target{% endif %}</td>
       <td>{{ p.moments }}</td><td>{{ p.episodes }}</td><td>{{ p.seconds | minutes }}</td>
-      <td>
-        {% if p.replay_coverage is not none %}
-        <div class="bars" style="grid-template-columns: 1fr 56px; margin:0"><div class="bar"><span style="width: {{ (p.replay_coverage * 100) | round(1) }}%; background: var(--c-replay)"></span></div><span class="small">{{ p.replay_coverage | pct1 }}</span></div>
-        {% else %}—{% endif %}
-      </td>
+      <td>{{ cov_bar(p.replay_coverage, "var(--c-replay)") }}</td>
+      <td>{{ cov_bar(p.episode_score_coverage, "var(--c-timestamps)") }}</td>
+      <td>{{ cov_bar(p.replay_score_coverage, "var(--c-replay)") }}</td>
+      <td>{{ cov_bar(p.comment_score_coverage, "var(--c-engagement)") }}</td>
+      <td>{{ cov_bar(p.ranking_coverage, "var(--c-semantic)") }}</td>
     </tr>
     {% endfor %}
   </table>
+  </div>
 </div>
 
 {% macro moment_rows(items, visible=none) %}

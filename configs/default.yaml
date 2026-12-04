@@ -17,6 +17,8 @@ transcription:
   transcripts_dir: transcripts     # relative to MOMENTA_DATA_DIR
   audio_dir: audio
   enable_youtube_captions: false   # UNOFFICIAL source - see docs/decisions/0004
+  download_audio: false            # UNOFFICIAL: yt-dlp audio for whisper - see decisions/0003
+  keep_audio: false                # keep downloaded audio in audio_dir
   caption_languages: [pt, en]
   whisper:
     model: large-v3
@@ -76,6 +78,7 @@ aggregation:
   merge_gap_seconds: 15
   min_moment_seconds: 30
   max_moment_seconds: 240
+  edge_padding_seconds: 1          # added before the start and after the end of each moment
   topic_split_similarity: 0.25
   top_k: 10
 

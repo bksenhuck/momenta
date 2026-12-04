@@ -251,10 +251,12 @@ def _print_compilation(c: Compilation) -> None:
         )
     console.print(table)
     coverage = f"{c.replay_coverage:.1%}" if c.replay_coverage is not None else "—"
+    ranking = f"{c.ranking_coverage:.1%}" if c.ranking_coverage is not None else "—"
     console.print(
         f"  ★ replay highlight · ✓ fill · – out of budget\n"
         f"  compilation: {sum(m.selected for m in c.moments)} moments, "
         f"{c.selected_seconds / 60:.1f} min · estimated replays covered: {coverage}"
+        f" · ranking covered: {ranking}"
     )
 
 
@@ -429,15 +431,28 @@ def collect(
 def transcribe(
     channel_id: ChannelOpt = None,
     video_id: VideoOpt = None,
-    limit: LimitOpt = 5,
+    playlist: PlaylistOpt = None,
+    limit: OptionalLimitOpt = None,
     force: Annotated[bool, typer.Option("--force", help="Transcribe again even if saved.")] = False,
     verbose: VerboseOpt = False,
     config: ConfigOpt = None,
 ) -> None:
-    """Get transcripts (provided file -> local audio/faster-whisper -> opt-in captions)."""
+    """Get transcripts (provided file -> local audio/faster-whisper -> opt-in captions).
+
+    With `transcription.download_audio: true`, missing audio is downloaded (opt-in).
+    A playlist (`--playlist URL`) is transcribed whole unless `--limit` is given.
+    """
     ctx = build_context(config, verbose, RunOptions(retranscribe=force))
     pipe = Pipeline(ctx)
-    for v in _videos(pipe, channel_id, video_id, limit):
+    if playlist:
+        require_target(channel_id, video_id, playlist)
+        try:
+            videos, _ = _discover(pipe, None, None, playlist, limit)
+        except (ConfigurationError, MomentaError) as exc:
+            raise _fail(exc) from exc
+    else:
+        videos = _videos(pipe, channel_id, video_id, limit or DEFAULT_LIMIT)
+    for v in videos:
         _, rep = pipe.analyze_video(v, until="transcript")
         t = pipe.load_transcript(v.id)
         if t is None:

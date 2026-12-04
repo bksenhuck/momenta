@@ -203,6 +203,37 @@ def test_coverage_table_and_episode_summary() -> None:
     assert not ep_b.has_heatmap and ep_b.covered_replay_share is None
 
 
+def test_ranking_coverage_splits_the_global_score_into_its_parts() -> None:
+    hm = curve("a", 1000, {10: 1.0, 80: 1.0}, base=0.0)
+    a = analysis("a", [moment("a", 1, 100, 130), moment("a", 2, 800, 830)], views=1000, heatmap=hm)
+    b = analysis("b", [moment("b", 1, 0, 30, score=0.5)], views=10, heatmap=None)
+    c = build([a, b], checkpoints_minutes=[1, 5])
+    small, everything = c.coverage
+    assert everything.moments == 3
+    for key in (
+        "episode_score_coverage",
+        "replay_score_coverage",
+        "comment_score_coverage",
+        "ranking_coverage",
+    ):
+        assert getattr(everything, key) in (None, pytest.approx(1.0))
+        value = getattr(small, key)
+        assert value is None or 0.0 <= value <= 1.0
+    assert 0.0 < small.ranking_coverage < 1.0  # 2 of the 3 moments fit in 1 min
+    # episode part: the two "a" moments (0.8 + 0.8) out of 0.8 + 0.8 + 0.5
+    assert small.episode_score_coverage == pytest.approx(1.6 / 2.1)
+    assert small.replay_score_coverage == pytest.approx(1.0)  # only "a" has a curve
+    assert c.ranking_coverage is not None
+
+
+def test_ranking_coverage_without_any_replay_curve() -> None:
+    a = analysis("a", [moment("a", 1, 0, 30)], heatmap=None)
+    c = build([a], checkpoints_minutes=[1])
+    (point,) = c.coverage
+    assert point.replay_score_coverage is None and point.replay_coverage is None
+    assert point.ranking_coverage == pytest.approx(1.0)
+
+
 def test_default_name_is_stable_for_the_same_set() -> None:
     a, b = analysis("a", []), analysis("b", [])
     assert build([a, b]).name == build([b, a]).name

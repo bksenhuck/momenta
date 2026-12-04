@@ -89,6 +89,8 @@ class _Draft:
     replay_signal: float | None = None
     comment_signal: float = 0.0
     global_score: float = 0.0
+    # Parts of the global score (they add up to it): episode, replay, comments.
+    parts: tuple[float, float, float] = (0.0, 0.0, 0.0)
     tier: Tier = Tier.FILL
 
     @property
@@ -104,6 +106,7 @@ class _Selection:
     cumulative: list[float]
     seconds: float = 0.0
     estimated: float = 0.0
+    parts: list[float] = field(default_factory=lambda: [0.0, 0.0, 0.0])
     per_video: Counter[str] = field(default_factory=Counter)
 
 
@@ -126,6 +129,7 @@ class CompilationBuilder:
 
         drafts = self._order(self._score([self._draft(r, m) for r in results for m in r.moments]))
         replay_total = self._replay_total(results)
+        parts_total = self._parts_total(drafts)
         chosen = self._select(drafts, target)
 
         moments = tuple(
@@ -139,10 +143,11 @@ class CompilationBuilder:
             total_seconds=sum(d.duration for d in drafts),
             selected_seconds=chosen.seconds,
             replay_coverage=chosen.estimated / replay_total if replay_total else None,
+            ranking_coverage=self._ranking_coverage(chosen, parts_total)["ranking_coverage"],
             moments=moments,
             channels=tuple(self._channels(results, channels or {})),
             episodes=tuple(self._episodes(results, moments, channels or {})),
-            coverage=tuple(self._coverage(drafts, replay_total)),
+            coverage=tuple(self._coverage(drafts, replay_total, parts_total)),
             parameters=self.cfg.model_dump(mode="json") | {"target_minutes": minutes},
         )
 
@@ -174,16 +179,15 @@ class CompilationBuilder:
         for i, d in enumerate(drafts):
             d.replay_signal = replay[i]
             d.comment_signal = sum(c[i] or 0.0 for c in components) / len(components)
-            if d.replay_signal is None:
-                audience = d.comment_signal
+            audience_weight = 1 - cfg.episode_weight
+            if d.replay_signal is None:  # no curve: the comments take the whole audience part
+                replay_part, comment_part = 0.0, audience_weight * d.comment_signal
             else:
-                audience = (
-                    cfg.replay_weight * d.replay_signal + cfg.comments_weight * d.comment_signal
-                ) / (cfg.replay_weight + cfg.comments_weight)
-            d.global_score = min(
-                1.0,
-                cfg.episode_weight * d.moment.final_score + (1 - cfg.episode_weight) * audience,
-            )
+                total_w = cfg.replay_weight + cfg.comments_weight
+                replay_part = audience_weight * cfg.replay_weight / total_w * d.replay_signal
+                comment_part = audience_weight * cfg.comments_weight / total_w * d.comment_signal
+            d.parts = (cfg.episode_weight * d.moment.final_score, replay_part, comment_part)
+            d.global_score = min(1.0, sum(d.parts))
             conc = d.concentration
             if (
                 conc is not None
@@ -220,6 +224,7 @@ class CompilationBuilder:
             if ok:
                 sel.seconds += d.duration
                 sel.estimated += d.estimated or 0.0
+                sel.parts = [a + b for a, b in zip(sel.parts, d.parts, strict=True)]
                 sel.per_video[vid] += 1
             sel.selected.append(ok)
             sel.cumulative.append(sel.seconds)
@@ -236,7 +241,40 @@ class CompilationBuilder:
             )
         )
 
-    def _coverage(self, drafts: list[_Draft], replay_total: float) -> list[CoveragePoint]:
+    @staticmethod
+    def _parts_total(drafts: list[_Draft]) -> tuple[float, float, float] | None:
+        """Sum of each global-score part over every candidate moment (None for 0 drafts).
+
+        A part that sums to 0 (e.g. replay when no episode has a curve) is reported as
+        None, so "no data" is not confused with "0% covered".
+        """
+        if not drafts:
+            return None
+        e, r, c = (sum(d.parts[i] for d in drafts) for i in range(3))
+        return e, r, c
+
+    @staticmethod
+    def _ranking_coverage(
+        sel: _Selection, total: tuple[float, float, float] | None
+    ) -> dict[str, float | None]:
+        """Share of each part of the ranking (and of the whole) that the selection holds."""
+        keys = ("episode_score_coverage", "replay_score_coverage", "comment_score_coverage")
+        out: dict[str, float | None] = dict.fromkeys(keys)
+        out["ranking_coverage"] = None
+        if total is None:
+            return out
+        for key, got, all_ in zip(keys, sel.parts, total, strict=True):
+            out[key] = got / all_ if all_ > 0 else None
+        whole = sum(total)
+        out["ranking_coverage"] = sum(sel.parts) / whole if whole > 0 else None
+        return out
+
+    def _coverage(
+        self,
+        drafts: list[_Draft],
+        replay_total: float,
+        parts_total: tuple[float, float, float] | None,
+    ) -> list[CoveragePoint]:
         points = []
         for minutes in sorted(set(self.cfg.checkpoints_minutes)):
             sel = self._select(drafts, minutes * 60.0)
@@ -247,6 +285,7 @@ class CompilationBuilder:
                     episodes=len(sel.per_video),
                     seconds=sel.seconds,
                     replay_coverage=sel.estimated / replay_total if replay_total else None,
+                    **self._ranking_coverage(sel, parts_total),
                 )
             )
         return points

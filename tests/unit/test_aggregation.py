@@ -41,14 +41,14 @@ def test_final_interval_uses_most_precise_criterion() -> None:
         ),
     ]
     m = MomentRanker(AggregationConfig()).rank(f.video(), results)[0]
-    assert (m.interval.start, m.interval.end) == (100, 145)
+    assert (m.interval.start, m.interval.end) == (99, 146)  # 1 s of padding each side
 
 
 def test_distant_candidates_remain_separate() -> None:
     results = [f.result(T, [f.candidate(T, 100, 140, 0.9), f.candidate(T, 1000, 1040, 0.5)])]
     moments = MomentRanker(AggregationConfig()).rank(f.video(), results)
     assert [m.rank for m in moments] == [1, 2]
-    assert moments[0].interval.start == 100
+    assert moments[0].interval.start == 99  # 100 - 1 s padding
 
 
 def test_unavailable_criterion_is_none_not_zero() -> None:
@@ -91,7 +91,7 @@ def test_short_interval_extended_and_snapped_to_segments() -> None:
     group = c.group([f.candidate(T, 100, 110)])[0]
     iv = c.final_interval(group, 3600)
     assert iv.duration >= 30
-    assert iv.start in (90, 104) and iv.end in (118, 135)
+    assert iv.start in (89, 103) and iv.end in (119, 136)  # snapped, then 1 s padding
 
 
 def test_top_k_and_ranking_order() -> None:
@@ -124,7 +124,7 @@ def test_group_anchors_on_strongest_candidate_instead_of_union() -> None:
     results = [f.result(T, [f.candidate(T, 100, 150, 0.4), f.candidate(T, 160, 210, 0.9)])]
     moments = MomentRanker(cfg).rank(f.video(), results)
     assert len(moments) == 1
-    assert (moments[0].interval.start, moments[0].interval.end) == (160, 210)
+    assert (moments[0].interval.start, moments[0].interval.end) == (159, 211)  # 1 s padding
 
 
 def test_title_comes_from_most_liked_descriptive_comment() -> None:
@@ -175,6 +175,17 @@ def test_interval_includes_replay_peak_of_the_moment() -> None:
     )
     cfg = AggregationConfig(merge_gap_seconds=15, topic_split_similarity=None)
     m = MomentRanker(cfg).rank(f.video(), [f.result(T, [ts]), f.result(R, [rp])])[0]
-    assert m.interval.start == 1276
+    assert m.interval.start == 1275  # 1276 - 1 s padding
     assert m.interval.start <= 1433 <= m.interval.end
-    assert m.interval.duration <= cfg.max_moment_seconds
+    assert m.interval.duration <= cfg.max_moment_seconds + 2 * cfg.edge_padding_seconds
+
+
+def test_edge_padding_adds_one_second_each_side_and_respects_bounds() -> None:
+    c = Consolidator(AggregationConfig(min_moment_seconds=1))
+    iv = c.final_interval(c.group([f.candidate(T, 100, 140)])[0], 3600)
+    assert (iv.start, iv.end) == (99, 141)
+    iv = c.final_interval(c.group([f.candidate(T, 0, 40)])[0], 40.5)
+    assert (iv.start, iv.end) == (0, 40.5)  # never before 0 nor after the video end
+    c = Consolidator(AggregationConfig(min_moment_seconds=1, edge_padding_seconds=0))
+    iv = c.final_interval(c.group([f.candidate(T, 100, 140)])[0], 3600)
+    assert (iv.start, iv.end) == (100, 140)

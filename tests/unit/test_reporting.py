@@ -79,7 +79,7 @@ def test_all_formats_grouped_by_channel_and_episode(tmp_path: Path) -> None:
     rows = list(csv.DictReader((edir / "moments.csv").open()))
     assert rows[0]["score_replay"] == ""  # unavailable != 0
     assert float(rows[0]["score_timestamps"]) == 0.9
-    assert rows[0]["start"] == "01:35"  # snapped to the segment start (95 s)
+    assert rows[0]["start"] == "01:34"  # snapped to the segment start (95 s) - 1 s padding
     index = (cdir / "index.html").read_text()
     assert f"episodes/{edir.name}/report.html" in index
     assert "Meu Canal" in (tmp_path / "index.html").read_text()

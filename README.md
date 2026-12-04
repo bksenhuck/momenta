@@ -129,12 +129,19 @@ momenta status -c UC...                # steps completed / cached / failed
 
 ### Transcripts
 
-Momenta **does not download audio from YouTube**. Sources, in order (ADR 0003):
+By default Momenta **does not download audio from YouTube**. Sources, in order
+(ADR 0003):
 
 1. `data/transcripts/<video_id>.vtt|srt|json` — a transcript you have.
 2. `data/audio/<video_id>.mp3|m4a|wav|…` — audio you have; transcribed locally
-   with faster-whisper `large-v3` (RTF ≈ 0.13 on an RTX 5070).
+   with faster-whisper `large-v3` (RTF ≈ 0.13 on an RTX 5070). **Opt-in**:
+   `transcription.download_audio: true` downloads the audio-only stream with
+   yt-dlp when no file exists (deleted after transcription unless `keep_audio: true`).
+   This conflicts with YouTube's Terms of Service — see ADR 0003.
 3. Public YouTube captions — **opt-in**: `transcription.enable_youtube_captions: true`.
+
+To replace saved transcripts (e.g. captions) with Whisper:
+`momenta transcribe --playlist URL --force`, then `momenta analyze --playlist URL`.
 
 Without a transcript, the semantic criterion is unavailable and its weight is
 redistributed among the others (recorded in the report).

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Literal, Protocol, runtime_checkable
+from typing import Literal, NamedTuple, Protocol, runtime_checkable
 
 import numpy as np
 import numpy.typing as npt
@@ -41,16 +41,19 @@ class YouTubeGateway(Protocol):
     def get_comments(self, video: Video, max_comments: int) -> CommentCollection: ...
 
 
+class SpeechRecognition(NamedTuple):
+    segments: list[TranscriptSegment]
+    language: str | None  # detected (or forced) language, e.g. "pt"
+
+
 @runtime_checkable
 class SpeechToText(Protocol):
-    """Speech recognition engine: audio file -> timestamped segments."""
+    """Speech recognition engine: audio file -> timestamped segments + language."""
 
     @property
     def name(self) -> str: ...
 
-    def transcribe(
-        self, audio_path: Path, language: str | None = None
-    ) -> list[TranscriptSegment]: ...
+    def transcribe(self, audio_path: Path, language: str | None = None) -> SpeechRecognition: ...
 
 
 @runtime_checkable
